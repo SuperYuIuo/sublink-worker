@@ -423,59 +423,31 @@ export const formLogicFn = (t) => {
                     return;
                 }
 
-                if (!this.generatedLinks) {
-                    return;
-                }
+                if (!this.generatedLinks || this.shortening) return;
 
                 this.shortening = true;
                 try {
+                    // The four clients share one query string. Writing it repeatedly can hit KV's per-key limit.
+                    const links = this.generatedLinks;
+                    const url = links.xray;
+                    const shortCode = this.customShortCode.trim();
+                    const response = await fetch('/shorten-v2', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(shortCode ? { url, shortCode } : { url })
+                    });
+                    if (!response.ok) throw new Error('Failed to shorten links');
+                    const code = await response.text();
+                    if (!code) throw new Error('Missing short code');
+                    if (this.generatedLinks !== links) return;
+
                     const origin = window.location.origin;
-                    const shortened = {};
-
-                    // Use custom short code if provided, otherwise let backend generate it once
-                    let shortCode = this.customShortCode.trim();
-                    let isFirstRequest = true;
-
-                    // Shorten each link type
-                    for (const [type, url] of Object.entries(this.generatedLinks)) {
-                        try {
-                            let apiUrl = `${origin}/shorten-v2?url=${encodeURIComponent(url)}`;
-
-                            // For the first request, either use custom code or let backend generate
-                            // For subsequent requests, use the code from first request
-                            if (shortCode) {
-                                apiUrl += `&shortCode=${encodeURIComponent(shortCode)}`;
-                            }
-
-                            const response = await fetch(apiUrl);
-                            if (!response.ok) {
-                                throw new Error(`Failed to shorten ${type} link`);
-                            }
-                            const returnedCode = await response.text();
-
-                            // If this is the first request and no custom code was provided,
-                            // use the backend-generated code for all subsequent requests
-                            if (isFirstRequest && !shortCode) {
-                                shortCode = returnedCode;
-                            }
-                            isFirstRequest = false;
-
-                            // Map types to their corresponding path prefixes
-                            const prefixMap = {
-                                xray: 'x',
-                                singbox: 'b',
-                                clash: 'c',
-                                surge: 's'
-                            };
-
-                            shortened[type] = `${origin}/${prefixMap[type]}/${returnedCode}`;
-                        } catch (error) {
-                            console.error(`Error shortening ${type} link:`, error);
-                            throw error;
-                        }
-                    }
-
-                    this.shortenedLinks = shortened;
+                    this.shortenedLinks = {
+                        xray: origin + '/x/' + code,
+                        singbox: origin + '/b/' + code,
+                        clash: origin + '/c/' + code,
+                        surge: origin + '/s/' + code
+                    };
                 } catch (error) {
                     console.error('Error shortening links:', error);
                     alert(window.APP_TRANSLATIONS.shortenFailed);

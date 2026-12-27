@@ -12,8 +12,14 @@ function getApp(env) {
 }
 
 export default {
-    fetch(request, env, ctx) {
+    async fetch(request, env, ctx) {
         const app = getApp(env);
-        return app.fetch(request, env, ctx);
+        const response = await app.fetch(request, env, ctx);
+        // Short-link redirects and generated configs can contain subscription credentials.
+        const result = new Response(response.body, response);
+        result.headers.set('Cache-Control', 'private, no-store');
+        result.headers.set('Referrer-Policy', 'no-referrer');
+        result.headers.set('X-Content-Type-Options', 'nosniff');
+        return result;
     }
 };
